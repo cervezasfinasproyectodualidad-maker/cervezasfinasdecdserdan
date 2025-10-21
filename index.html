@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Sistema de Rutas - Reparto</title>
+  <link rel="stylesheet" href="style.css" />
+  
+  <!-- Supabase -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js"></script>
+  
+  <!-- Leaflet (Mapa) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""/>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin="" defer></script>
+
+  <!-- Librería para leer Excel (.xlsx) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+</head>
+<body>
+  <!-- PANTALLA DE LOGIN -->
+  <div id="loginScreen" class="screen active">
+    <div class="login-container">
+      <h2>Inicio de Sesión</h2>
+      <p>Ingresa tus credenciales</p>
+      <input type="text" id="username" placeholder="Usuario" />
+      <input type="password" id="password" placeholder="Contraseña" />
+      <button onclick="login()">Ingresar</button>
+      <p id="loginError" class="error"></p>
+    </div>
+  </div>
+
+  <!-- PANEL DEL ADMINISTRADOR -->
+  <div id="adminPanel" class="screen">
+    <header>
+      <h1>Sistema de Rutas</h1>
+      <button onclick="logout()">Cerrar Sesión</button>
+    </header>
+
+    <nav class="tabs">
+      <button class="tab-btn" data-tab="clientes">Clientes</button>
+      <button class="tab-btn" data-tab="rutas">Rutas</button>
+      <button class="tab-btn" data-tab="usuarios">Usuarios</button>
+      <button class="tab-btn" data-tab="planificacion">Planificación</button>
+      <button class="tab-btn" data-tab="dashboard">📊 Dashboard</button>
+      <button class="tab-btn" data-tab="pruebas">🔧 Pruebas</button>
+    </nav>
+
+    <main class="main-content">
+      <!-- CLIENTES -->
+      <section id="clientes" class="tab-content">
+        <h2>Gestión de Clientes</h2>
+        <button class="btn-add" onclick="openClientModal()">+ Añadir Cliente</button>
+
+        <!-- Botón para importar desde Excel/CSV -->
+        <div style="margin: 15px 0;">
+          <label class="btn-add" style="cursor: pointer;">
+            📤 Importar desde Excel/CSV
+            <input type="file" id="importFile" accept=".csv, .xlsx" style="display: none;" onchange="importarDesdeExcel(event)">
+          </label>
+          <p id="importStatus" style="font-size: 14px; color: #666; margin-top: 8px;"></p>
+        </div>
+
+        <!-- Filtros -->
+        <div class="filters-clientes">
+          <div class="filter-item">
+            <label>Ruta:
+              <select id="filtroRuta" onchange="filtrarPorRuta()">
+                <option value="">Todas las rutas</option>
+              </select>
+            </label>
+          </div>
+          <div class="filter-item">
+            <label>Buscar:
+              <input type="text" id="searchCliente" placeholder="Nombre o ID..." onkeyup="buscarClientes()" />
+            </label>
+          </div>
+        </div>
+
+        <div id="clientesList"></div>
+      </section>
+
+      <!-- RUTAS -->
+      <section id="rutas" class="tab-content">
+        <h2>Gestión de Rutas</h2>
+        <div class="ruta-form">
+          <input type="text" id="nuevaRuta" placeholder="Nombre de la ruta (ej: Ruta Norte)" />
+          <button onclick="agregarRuta()">Agregar Ruta</button>
+        </div>
+        <ul id="listaRutas"></ul>
+      </section>
+
+      <!-- USUARIOS -->
+      <section id="usuarios" class="tab-content">
+        <h2>Gestión de Usuarios</h2>
+        <button class="btn-add" onclick="openUserModal()">+ Añadir Usuario</button>
+        <div id="usuariosList"></div>
+      </section>
+
+      <!-- PLANIFICACIÓN -->
+      <section id="planificacion" class="tab-content">
+        <h2>Planificación Diaria</h2>
+
+        <!-- Filtros -->
+        <div class="filters-clientes">
+          <div class="filter-item">
+            <label>Ruta:
+              <select id="filtroRutaPlan" onchange="loadPlanning()">
+                <option value="">Todas las rutas</option>
+              </select>
+            </label>
+          </div>
+          <div class="filter-item">
+            <label>Chofer:
+              <select id="filtroChoferPlan" onchange="loadPlanning()">
+                <option value="">Todos los choferes</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
+        <!-- Formulario de asignación -->
+        <div class="form-planificacion">
+          <label>Día:
+            <select id="planDia">
+              <option value="lunes">Lunes</option>
+              <option value="martes">Martes</option>
+              <option value="miercoles">Miércoles</option>
+              <option value="jueves">Jueves</option>
+              <option value="viernes">Viernes</option>
+              <option value="sabado">Sábado</option>
+            </select>
+          </label>
+          <label>Ruta:
+            <select id="planRuta"></select>
+          </label>
+          <label>Chofer:
+            <select id="planChofer"></select>
+          </label>
+        </div>
+
+        <!-- Campo de búsqueda + select de cliente -->
+        <label>Cliente:</label>
+        <input 
+          type="text" 
+          id="searchClientePlan" 
+          placeholder="Buscar por nombre o ID..." 
+          onkeyup="filtrarClientesPlan()" 
+          style="padding: 10px; width: 100%; margin-bottom: 8px; border: 1px solid #ccc; border-radius: 6px; font-size: 16px;"
+        >
+        <select 
+          id="planCliente" 
+          style="width: 100%; padding: 12px; font-size: 16px; border: 1px solid #ddd; border-radius: 6px;"
+        ></select>
+
+        <div class="form-planificacion">
+          <label>Producto a Entregar:
+            <input type="text" id="planProducto" placeholder="Ej: 2 cajas de agua" />
+          </label>
+          <input type="hidden" id="editPlanId" value="" />
+          <button id="btnAsignar" class="btn-add" onclick="asignarPedido()">Asignar Pedido</button>
+          <button id="btnEditar" class="btn-edit" onclick="cancelarEdicion()" style="display:none;">Cancelar</button>
+        </div>
+
+        <!-- Botón para importar pedidos desde Excel -->
+        <div style="margin: 15px 0;">
+          <label class="btn-add" style="cursor: pointer;">
+            📤 Importar Pedidos desde Excel
+            <input type="file" id="importPedidosFile" accept=".csv, .xlsx" style="display: none;" onchange="importarPedidosDesdeExcel(event)">
+          </label>
+          <p id="importPedidosStatus" style="font-size: 14px; color: #666; margin-top: 8px;"></p>
+        </div>
+
+        <div id="planificacionResumen"></div>
+      </section>
+
+      <!-- DASHBOARD -->
+      <section id="dashboard" class="tab-content">
+        <h2>📊 Resumen de Entregas Diarias</h2>
+
+        <!-- Filtro por día -->
+        <div style="margin-bottom: 20px;">
+          <label><strong>Día:</strong></label>
+          <select id="dashboardDaySelect" onchange="loadDashboard()">
+            <option value="lunes">Lunes</option>
+            <option value="martes">Martes</option>
+            <option value="miercoles">Miércoles</option>
+            <option value="jueves">Jueves</option>
+            <option value="viernes">Viernes</option>
+            <option value="sabado">Sábado</option>
+          </select>
+        </div>
+
+        <!-- Resumen Global -->
+        <div class="resumen-global" style="display: flex; gap: 20px; flex-wrap: wrap; margin-bottom: 30px;">
+          <div class="card-resumen" style="flex: 1; min-width: 200px; background: #e8f5e9; padding: 20px; border-radius: 12px; text-align: center; box-shadow: 0 3px 10px rgba(0,0,0,0.1);">
+            <h3 style="color: #2e7d32;">📦 Total Pedidos</h3>
+            <p id="totalPedidos" style="font-size: 28px; font-weight: bold; color: #1b5e20;">0</p>
+          </div>
+          <div class="card-resumen" style="flex: 1; min-width: 200px; background: #e3f2fd; padding: 20px; border-radius: 12px; text-align: center; box-shadow: 0 3px 10px rgba(0,0,0,0.1);">
+            <h3 style="color: #1565c0;">✅ Entregados</h3>
+            <p id="entregados" style="font-size: 28px; font-weight: bold; color: #0d47a1;">0</p>
+          </div>
+          <div class="card-resumen" style="flex: 1; min-width: 200px; background: #ffebee; padding: 20px; border-radius: 12px; text-align: center; box-shadow: 0 3px 10px rgba(0,0,0,0.1);">
+            <h3 style="color: #c62828;">❌ Rechazados</h3>
+            <p id="rechazados" style="font-size: 28px; font-weight: bold; color: #b71c1c;">0</p>
+          </div>
+          <div class="card-resumen" style="flex: 1; min-width: 200px; background: #fff3e0; padding: 20px; border-radius: 12px; text-align: center; box-shadow: 0 3px 10px rgba(0,0,0,0.1);">
+            <h3 style="color: #ef6c00;">⏳ Pendientes</h3>
+            <p id="pendientes" style="font-size: 28px; font-weight: bold; color: #d84315;">0</p>
+          </div>
+        </div>
+
+        <!-- Detalle por Chofer -->
+        <h3>📌 Progreso por Chofer</h3>
+        <div id="choferesProgress" style="display: flex; flex-direction: column; gap: 15px; margin-top: 15px;"></div>
+      </section>
+
+      <!-- PRUEBAS -->
+      <section id="pruebas" class="tab-content">
+        <h2>🔧 Prueba de Conexión a Supabase</h2>
+        <p>Usa estos botones para verificar que los datos se guardan y cargan correctamente en la nube.</p>
+        <div style="margin: 30px 0; text-align: center;">
+          <button onclick="saveTest()" style="background: #28a745; color: white; border: none; padding: 15px 25px; font-size: 18px; border-radius: 8px; cursor: pointer; margin: 0 15px;">
+            💾 Guardar Prueba
+          </button>
+          <button onclick="loadTest()" style="background: #007bff; color: white; border: none; padding: 15px 25px; font-size: 18px; border-radius: 8px; cursor: pointer; margin: 0 15px;">
+            🔁 Cargar Prueba
+          </button>
+        </div>
+        <p style="color: #666; font-size: 16px;">
+          Si funciona, podrás guardar un cliente desde aquí y verlo desde otro dispositivo.
+        </p>
+      </section>
+    </main>
+  </div>
+
+  <!-- PANEL DEL CHOFER -->
+  <div id="driverPanel" class="screen">
+    <header>
+      <h1>Tu Ruta Diaria</h1>
+      <button onclick="logout()">Cerrar Sesión</button>
+    </header>
+
+    <div class="container">
+      <div class="route-info">
+        <label>Día:
+          <select id="driverDaySelect" onchange="loadDriverRoute()">
+            <option value="lunes">Lunes</option>
+            <option value="martes">Martes</option>
+            <option value="miercoles">Miércoles</option>
+            <option value="jueves">Jueves</option>
+            <option value="viernes">Viernes</option>
+            <option value="sabado">Sábado</option>
+          </select>
+        </label>
+      </div>
+
+      <div id="driverClientList"></div>
+
+      <div class="map-section">
+        <h3>Mapa de la Ruta</h3>
+        <div id="driverMap"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL CLIENTE -->
+  <div id="clientModal" class="modal">
+    <div class="modal-content">
+      <span class="close" onclick="closeModal()">&times;</span>
+      <h2 id="clientModalTitle">Añadir Cliente</h2>
+      <form id="clientForm">
+        <input type="hidden" id="editClientId" />
+
+        <div class="form-row">
+          <div class="form-group">
+            <label>Nombre Cliente</label>
+            <input type="text" id="nombre" required />
+          </div>
+          <div class="form-group">
+            <label>ID</label>
+            <input type="text" id="idCliente" required />
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label>Negocio</label>
+            <input type="text" id="negocio" required />
+          </div>
+          <div class="form-group">
+            <label>Población</label>
+            <input type="text" id="poblacion" required />
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label>Dirección</label>
+            <input type="text" id="direccion" required />
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label>Buscar Dirección</label>
+            <input type="text" id="buscarDireccion" placeholder="Ej: Av. Principal 123, Ciudad" />
+            <button type="button" onclick="buscarEnMapa()" style="margin-top:8px;">📍 Buscar en Mapa</button>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label>Latitud</label>
+            <input type="number" step="any" id="lat" required />
+          </div>
+          <div class="form-group">
+            <label>Longitud</label>
+            <input type="number" step="any" id="lng" required />
+          </div>
+        </div>
+
+        <hr>
+
+        <div class="form-group">
+          <label>Imagen del Negocio</label>
+          <input type="file" id="imagen" accept="image/*" />
+          <div id="previewImagen"></div>
+        </div>
+
+        <button type="submit">Guardar</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL USUARIO -->
+  <div id="userModal" class="modal">
+    <div class="modal-content">
+      <span class="close" onclick="closeUserModal()">&times;</span>
+      <h2 id="userModalTitle">Añadir Usuario</h2>
+      <form id="userForm">
+        <input type="hidden" id="editUserId" />
+        <label>Usuario</label>
+        <input type="text" id="usernameUser" required />
+        <label>Contraseña</label>
+        <input type="password" id="passwordUser" required />
+        <label>Rol</label>
+        <select id="roleUser">
+          <option value="chofer">Chofer</option>
+          <option value="admin">Administrador</option>
+        </select>
+        <button type="submit">Guardar</button>
+      </form>
+    </div>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
